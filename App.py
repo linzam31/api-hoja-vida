@@ -105,38 +105,48 @@ def regis_usu():
 
 @app.route("/api/login", methods=["POST"])
 def login():
+    datos = request.get_json()
+    if not datos:
+        return jsonify({"mensaje": "No se recibieron datos"}), 400
+
+    correo = datos.get("correo", "").strip().lower()
+    password = datos.get("password", "")
+
     conec = conectar_bd()
     cursor = conec.cursor(dictionary=True)
 
-    datos = request.get_json()
-    correo = datos.get("correo", "").strip().lower()
-    password = datos.get("password", "")
-    
-    cursor.execute("""SELECT id, nombre, correo, password, rol, estado FROM usuarios WHERE correo = %s""", (correo,))
-    usuario = cursor.fetchone()
+    try:
+        cursor.execute(
+            "SELECT id, nombre, correo, password, rol, estado FROM usuarios WHERE correo = %s",
+            (correo,)
+        )
+        usuario = cursor.fetchone()
 
-    if not usuario or not check_password_hash(
-        usuario ["password"], password
-    ):
-        return jsonify({"mensaje": "Correo o contraseña incorrectos"}), 401
-    
-    if not usuario["estado"]:
-        return jsonify({"mensaje": "Cuenta desactivada"}), 403
-    
-    token = create_access_token (
-        identity=str(usuario ["id"]),
-        additional_claims={"rol": usuario ["rol"]}
-    )
-    return jsonify({
-        "mensaje": "Inicio de sesión correcto",
-        "token": token,
-        "usuario": {
-            "id": usuario["id"],
-            "nombre": usuario ["nombre"],
-            "correo": usuario ["correo"],
-            "rol": usuario ["rol"]
-        }
-    }), 200
+        if not usuario or not check_password_hash(usuario["password"], password):
+            return jsonify({"mensaje": "Correo o contraseña incorrectos"}), 401
+
+        if not usuario["estado"]:
+            return jsonify({"mensaje": "Cuenta desactivada"}), 403
+
+        token = create_access_token(
+            identity=str(usuario["id"]),
+            additional_claims={"rol": usuario["rol"]}
+        )
+
+        return jsonify({
+            "mensaje": "Inicio de sesión correcto",
+            "token": token,
+            "usuario": {
+                "id": usuario["id"],
+                "nombre": usuario["nombre"],
+                "correo": usuario["correo"],
+                "rol": usuario["rol"]
+            }
+        }), 200
+
+    finally:
+        cursor.close()
+        conec.close()
 
 
 @app.route("/probar")
@@ -254,27 +264,40 @@ def obtener_hojasvidaid(id):
 
 # eliminar hoja de vida
 @app.route("/api/eliminarhv/<int:id>", methods=["DELETE"])
-@jwt_required()
+@rol_requerido("aprendiz")
 def eliminar_hv(id):
+    usuario_id = int(get_jwt_identity())
+    
     conec = conectar_bd()
     cursor = conec.cursor()
-    
-    # Verificar si el registro realmente existe antes de borrar
-    cursor.execute("SELECT id FROM hojas_vida WHERE id = %s", (id,))
-    existe = cursor.fetchone()
-    
-    if existe is None:
+
+    try:
+        # 1. Verificar si la hoja de vida existe y pertenece al usuario del token
+        cursor.execute(
+            "SELECT id FROM hojas_vida WHERE id = %s AND usuario_id = %s", 
+            (id, usuario_id)
+        )
+        existe = cursor.fetchone()
+        
+        if existe is None:
+            return jsonify({"mensaje": "La hoja de vida no existe o no te pertenece"}), 404
+            
+        # 2. Si existe, proceder a eliminar
+        cursor.execute(
+            "DELETE FROM hojas_vida WHERE id = %s AND usuario_id = %s", 
+            (id, usuario_id)
+        )
+        conec.commit()
+        return jsonify({"mensaje": f"Hoja de vida con ID {id} eliminada correctamente"}), 200 
+
+    except Exception as e:
+        conec.rollback()
+        return jsonify({"mensaje": "Error interno al eliminar", "error": str(e)}), 500
+
+    finally:
         cursor.close()
         conec.close()
-        return {"Mensaje": "La hoja de vida no existe"}, 404
         
-    # Si existe, procedemos a eliminar
-    cursor.execute("DELETE FROM hojas_vida WHERE id = %s", (id,))
-    conec.commit()
-    
-    cursor.close()
-    conec.close()
-    return {"Mensaje": f"Hoja de vida con ID {id} eliminada correctamente"}
 
 # actualizar hoja de vida
 @app.route("/api/actualizarhv/<int:id>", methods=["PUT"])
