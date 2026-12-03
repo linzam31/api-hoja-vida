@@ -1,10 +1,13 @@
 from flask_cors import CORS
+# pyrefly: ignore[missing-import]
 from flask import Flask, request, jsonify
 from database import conectar_bd
 import os
 from functools import wraps
+# pyrefly: ignore[missing-import]
 from dotenv import load_dotenv
 load_dotenv()
+# pyrefly: ignore[missing-import]
 from flask_jwt_extended import (
     JWTManager,
     create_access_token,
@@ -13,6 +16,7 @@ from flask_jwt_extended import (
     get_jwt
 )
 
+# pyrefly: ignore[missing-import]
 from werkzeug.security import(generate_password_hash, check_password_hash)
 app = Flask(__name__)
 app.config["JWT_SECRET_KEY"] = os.getenv("JWT_SECRET_KEY")
